@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Giữ Ghi Âm Chủ Động - Khắc Phục Lỗi Mic Yếu Discord</title>
+  <!-- Tải Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Phông chữ Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex items-center justify-center p-4 selection:bg-emerald-500/30">
+  <!-- Thẻ giao diện chính -->
+  <main class="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-2xl shadow-2xl p-6 sm:p-7 space-y-5">
+    
+    <!-- Tiêu đề & Mô tả -->
+    <header class="space-y-1.5 text-center">
+      <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700/80 mb-1 text-emerald-400">
+        <!-- Icon Micro -->
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" x2="12" y1="19" y2="22"/>
+        </svg>
+      </div>
+      <h1 class="text-xl font-bold tracking-tight text-white">Giữ Ghi Âm Chủ Động</h1>
+      <p class="text-xs sm:text-sm text-slate-400">
+        Duy trì luồng <code class="text-emerald-400 bg-slate-800 px-1.5 py-0.5 rounded text-xs">MediaRecorder</code> chu kỳ ngắn (không lưu file) để giữ mức khuếch đại mic luôn rõ trên Discord.
+      </p>
+    </header>
+
+    <!-- Trạng thái & Bộ đếm thời gian -->
+    <section id="statusCard" class="flex items-center justify-between p-4 rounded-xl bg-slate-800/60 border border-slate-700/70 transition-colors duration-200">
+      <div class="flex items-center gap-3">
+        <span class="relative flex h-3 w-3">
+          <span id="statusPing" class="hidden animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span id="statusDot" class="relative inline-flex rounded-full h-3 w-3 bg-slate-500"></span>
+        </span>
+        <div>
+          <p id="statusText" class="text-sm font-semibold text-slate-300">Đã tắt</p>
+          <p id="recorderStatusText" class="text-[11px] text-slate-500">Ghi âm chu kỳ: Chờ kích hoạt</p>
+          <p id="wakeLockText" class="text-[11px] text-slate-500">Giữ thức màn hình: Chưa bật</p>
+        </div>
+      </div>
+      <div class="text-right">
+        <span class="text-[11px] uppercase tracking-wider text-slate-500 block">Thời gian giữ</span>
+        <span id="timerDisplay" class="font-mono text-base font-semibold text-slate-300">00:00:00</span>
+      </div>
+    </section>
+
+    <!-- Hộp thông báo lỗi (ẩn mặc định) -->
+    <div id="errorBox" class="hidden p-3.5 rounded-xl bg-red-950/60 border border-red-800/70 text-red-200 text-xs leading-relaxed">
+      <p class="font-semibold text-red-300 mb-0.5">Không thể truy cập Micro</p>
+      <p id="errorMessage">Vui lòng cấp quyền sử dụng micro cho trình duyệt và thử lại.</p>
+    </div>
+
+    <!-- Chọn thiết bị Micro -->
+    <section class="space-y-1.5">
+      <div class="flex items-center justify-between">
+        <label for="micSelect" class="text-xs font-medium text-slate-300">Thiết bị Micro đầu vào</label>
+        <button id="refreshDevicesBtn" type="button" class="text-xs text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer">
+          Làm mới danh sách
+        </button>
+      </div>
+      <div class="relative">
+        <select id="micSelect" class="w-full appearance-none bg-slate-800/90 border border-slate-700 hover:border-slate-600 focus:border-emerald-500 focus:outline-none rounded-xl px-3.5 py-2.5 pr-9 text-sm text-slate-200 transition-colors cursor-pointer">
+          <option value="">Mặc định của hệ thống (Default)</option>
+        </select>
+        <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tùy chọn xử lý âm thanh đầu vào (Audio Constraints) -->
+    <section class="p-3.5 rounded-xl bg-slate-800/50 border border-slate-700/60 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-medium text-slate-300">Tùy chọn bộ xử lý thu âm (Constraints)</span>
+        <span class="text-[10px] text-slate-400 bg-slate-800 px-2 py-0.5 rounded-md border border-slate-700">Áp dụng tức thì</span>
+      </div>
+
+      <div class="grid grid-cols-1 gap-2 text-xs">
+        <!-- Auto Gain Control (AGC) -->
+        <label class="flex items-center justify-between p-2 rounded-lg bg-slate-900/60 border border-slate-800 hover:border-slate-700 cursor-pointer select-none">
+          <div>
+            <span class="font-medium text-slate-200 block">Auto Gain Control (AGC)</span>
+            <span class="text-[11px] text-slate-500">Tự động khuếch đại độ lớn micro (Bật nếu mic hay bị nhỏ)</span>
+          </div>
+          <input id="optAGC" type="checkbox" checked class="w-4 h-4 accent-emerald-400 rounded cursor-pointer" />
+        </label>
+
+        <!-- Echo Cancellation -->
+        <label class="flex items-center justify-between p-2 rounded-lg bg-slate-900/60 border border-slate-800 hover:border-slate-700 cursor-pointer select-none">
+          <div>
+            <span class="font-medium text-slate-200 block">Echo Cancellation</span>
+            <span class="text-[11px] text-slate-500">Khử tiếng vọng âm thanh từ loa</span>
+          </div>
+          <input id="optEcho" type="checkbox" checked class="w-4 h-4 accent-emerald-400 rounded cursor-pointer" />
+        </label>
+
+        <!-- Noise Suppression -->
+        <label class="flex items-center justify-between p-2 rounded-lg bg-slate-900/60 border border-slate-800 hover:border-slate-700 cursor-pointer select-none">
+          <div>
+            <span class="font-medium text-slate-200 block">Noise Suppression</span>
+            <span class="text-[11px] text-slate-500">Lọc tạp âm nền (Tắt nếu bộ lọc làm hụt giọng nói)</span>
+          </div>
+          <input id="optNoise" type="checkbox" false class="w-4 h-4 accent-emerald-400 rounded cursor-pointer" />
+        </label>
+      </div>
+    </section>
+
+    <!-- Đồng hồ đo mức tín hiệu âm thanh (VU Meter) -->
+    <section class="space-y-1.5">
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-medium text-slate-300">Đồng hồ VU Meter (Tín hiệu đầu vào)</span>
+        <span id="levelPercent" class="font-mono text-slate-400">0%</span>
+      </div>
+      <div class="w-full h-3.5 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700/80">
+        <div id="visualizerBar" class="h-full w-0 rounded-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500 transition-[width] duration-75 ease-out"></div>
+      </div>
+      <p class="text-[11px] text-slate-500">
+        Dữ liệu âm thanh được xả bỏ ngay sau mỗi chu kỳ 10 giây, không lưu vào bộ nhớ hay ổ cứng.
+      </p>
+    </section>
+
+    <!-- Nút Bật / Tắt chính -->
+    <div class="pt-0.5">
+      <button id="toggleBtn" type="button" class="w-full py-3.5 px-4 rounded-xl font-semibold text-sm text-slate-950 bg-emerald-400 hover:bg-emerald-300 active:scale-[0.99] transition-all duration-150 shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer">
+        <svg id="btnIconStart" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="6" fill="currentColor"></circle>
+        </svg>
+        <svg id="btnIconStop" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="6" y="6" width="12" height="12" rx="2"></rect>
+        </svg>
+        <span id="toggleBtnText">Bật giữ ghi âm liên tục</span>
+      </button>
+    </div>
+
+    <!-- Hướng dẫn chống trình duyệt ngủ đông -->
+    <footer class="p-3 rounded-xl bg-slate-800/40 border border-slate-800 text-xs text-slate-400 space-y-1">
+      <p class="font-medium text-slate-300 flex items-center gap-1.5">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+        </svg>
+        Mẹo sử dụng hiệu quả với Discord:
+      </p>
+      <ul class="list-disc list-inside space-y-0.5 text-[11px] text-slate-400 pl-0.5">
+        <li>Tách tab này thành cửa sổ riêng và bấm <strong>Thu nhỏ (Minimize)</strong> để trình duyệt không đưa tab vào chế độ ngủ đông.</li>
+        <li>Thử bật/tắt <strong>Auto Gain Control (AGC)</strong> ở trên để tìm chế độ giữ âm lượng rõ nhất cho mic của bạn.</li>
+      </ul>
+    </footer>
+
+  </main>
+
+  <script>
+    // Các phần tử DOM
+    const toggleBtn = document.getElementById('toggleBtn');
+    const toggleBtnText = document.getElementById('toggleBtnText');
+    const btnIconStart = document.getElementById('btnIconStart');
+    const btnIconStop = document.getElementById('btnIconStop');
+    const micSelect = document.getElementById('micSelect');
+    const refreshDevicesBtn = document.getElementById('refreshDevicesBtn');
+    const optAGC = document.getElementById('optAGC');
+    const optEcho = document.getElementById('optEcho');
+    const optNoise = document.getElementById('optNoise');
+    const visualizerBar = document.getElementById('visualizerBar');
+    const levelPercent = document.getElementById('levelPercent');
+    const statusCard = document.getElementById('statusCard');
+    const statusDot = document.getElementById('statusDot');
+    const statusPing = document.getElementById('statusPing');
+    const statusText = document.getElementById('statusText');
+    const recorderStatusText = document.getElementById('recorderStatusText');
+    const wakeLockText = document.getElementById('wakeLockText');
+    const timerDisplay = document.getElementById('timerDisplay');
+    const errorBox = document.getElementById('errorBox');
+    const errorMessage = document.getElementById('errorMessage');
+
+    // Biến quản lý trạng thái luồng âm thanh & MediaRecorder
+    let isRunning = false;
+    let mediaStream = null;
+    let mediaRecorder = null;
+    let cycleIntervalId = null;
+    let cycleCount = 0;
+    let audioContext = null;
+    let analyser = null;
+    let sourceNode = null;
+    let animationFrameId = null;
+    let timerIntervalId = null;
+    let startTime = null;
+    let wakeLockSentinel = null;
+
+    // Chu kỳ làm mới MediaRecorder (10 giây/chu kỳ để tránh phình RAM)
+    const RECORDER_CYCLE_MS = 10000;
+
+    /**
+     * Cập nhật giao diện trạng thái (idle | active | error)
+     */
+    function setUIState(state, errMsg = '') {
+      errorBox.classList.add('hidden');
+      statusPing.classList.add('hidden');
+
+      if (state === 'active') {
+        statusCard.className = 'flex items-center justify-between p-4 rounded-xl bg-emerald-950/30 border border-emerald-700/60 transition-colors duration-200';
+        statusDot.className = 'relative inline-flex rounded-full h-3 w-3 bg-emerald-400';
+        statusPing.classList.remove('hidden');
+        statusText.textContent = 'Đang ghi âm chủ động';
+        statusText.className = 'text-sm font-semibold text-emerald-400';
+
+        toggleBtn.className = 'w-full py-3.5 px-4 rounded-xl font-semibold text-sm text-white bg-rose-600 hover:bg-rose-500 active:scale-[0.99] transition-all duration-150 shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 cursor-pointer';
+        toggleBtnText.textContent = 'Tắt giữ ghi âm';
+        btnIconStart.classList.add('hidden');
+        btnIconStop.classList.remove('hidden');
+      } else if (state === 'error') {
+        statusCard.className = 'flex items-center justify-between p-4 rounded-xl bg-red-950/30 border border-red-800/60 transition-colors duration-200';
+        statusDot.className = 'relative inline-flex rounded-full h-3 w-3 bg-red-500';
+        statusText.textContent = 'Lỗi truy cập Micro';
+        statusText.className = 'text-sm font-semibold text-red-400';
+        recorderStatusText.textContent = 'Ghi âm chu kỳ: Đã dừng do lỗi';
+
+        errorMessage.textContent = errMsg || 'Không thể mở micro. Hãy kiểm tra quyền trình duyệt hoặc thiết bị kết nối.';
+        errorBox.classList.remove('hidden');
+
+        resetButtonToStart();
+      } else {
+        // Trạng thái đã tắt (idle)
+        statusCard.className = 'flex items-center justify-between p-4 rounded-xl bg-slate-800/60 border border-slate-700/70 transition-colors duration-200';
+        statusDot.className = 'relative inline-flex rounded-full h-3 w-3 bg-slate-500';
+        statusText.textContent = 'Đã tắt';
+        statusText.className = 'text-sm font-semibold text-slate-300';
+        recorderStatusText.textContent = 'Ghi âm chu kỳ: Chờ kích hoạt';
+
+        resetButtonToStart();
+      }
+    }
+
+    function resetButtonToStart() {
+      toggleBtn.className = 'w-full py-3.5 px-4 rounded-xl font-semibold text-sm text-slate-950 bg-emerald-400 hover:bg-emerald-300 active:scale-[0.99] transition-all duration-150 shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer';
+      toggleBtnText.textContent = 'Bật giữ ghi âm liên tục';
+      btnIconStart.classList.remove('hidden');
+      btnIconStop.classList.add('hidden');
+    }
+
+    /**
+     * Lấy danh sách thiết bị micro trên máy
+     */
+    async function loadAudioInputDevices() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      try {
+        const currentSelected = micSelect.value;
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const audioInputs = devices.filter((device) => device.kind === 'audioinput');
+
+        micSelect.innerHTML = '<option value="">Mặc định của hệ thống (Default)</option>';
+
+        audioInputs.forEach((device, index) => {
+          const option = document.createElement('option');
+          option.value = device.deviceId;
+          option.textContent = device.label || `Micro ${index + 1} (Bật ghi âm để hiện tên thiết bị)`;
+          micSelect.appendChild(option);
+        });
+
+        if ([...micSelect.options].some((opt) => opt.value === currentSelected)) {
+          micSelect.value = currentSelected;
+        }
+      } catch (err) {
+        console.warn('Không thể liệt kê thiết bị:', err);
+      }
+    }
+
+    /**
+     * Khởi tạo và chạy MediaRecorder theo chu kỳ ngắn (rolling buffer - xả bỏ dữ liệu ngay)
+     */
+    function startRollingRecorder() {
+      if (!mediaStream || typeof MediaRecorder === 'undefined') {
+        recorderStatusText.textContent = 'Ghi âm chu kỳ: Trình duyệt không hỗ trợ MediaRecorder';
+        return;
+      }
+
+      // Chọn định dạng MIME nhẹ nhất được trình duyệt hỗ trợ
+      const preferredTypes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        ''
+      ];
+      let mimeType = '';
+      for (const type of preferredTypes) {
+        if (!type || MediaRecorder.isTypeSupported(type)) {
+          mimeType = type;
+          break;
+        }
+      }
+
+      const startSingleCycle = () => {
+        if (!isRunning || !mediaStream) return;
+
+        try {
+          const options = mimeType ? { mimeType, audioBitsPerSecond: 32000 } : {};
+          mediaRecorder = new MediaRecorder(mediaStream, options);
+
+          // Khi có dữ liệu âm thanh, lập tức bỏ qua (không lưu mảng chunks) để giải phóng RAM
+          mediaRecorder.ondataavailable = (event) => {
+            if (event.data && event.data.size > 0) {
+              // Xả bỏ buffer ngay lập tức
+            }
+          };
+
+          // Tự động khởi động lại chu kỳ mới ngay khi chu kỳ cũ dừng
+          mediaRecorder.onstop = () => {
+            if (isRunning && mediaStream) {
+              startSingleCycle();
+            }
+          };
+
+          mediaRecorder.onerror = (e) => {
+            console.warn('Lỗi chu kỳ MediaRecorder:', e);
+          };
+
+          // Bắt đầu ghi âm với timeslice 1000ms để xả buffer liên tục từng giây
+          mediaRecorder.start(1000);
+          cycleCount += 1;
+          recorderStatusText.textContent = `Ghi âm chu kỳ: Đang chạy (Vòng #${cycleCount})`;
+        } catch (err) {
+          console.warn('Không thể khởi tạo MediaRecorder:', err);
+          recorderStatusText.textContent = 'Ghi âm chu kỳ: Chỉ giữ luồng AudioContext';
+        }
+      };
+
+      cycleCount = 0;
+      startSingleCycle();
+
+      // Định kỳ khởi động lại MediaRecorder mỗi 10 giây để reset hoàn toàn bộ đệm nội bộ của trình duyệt
+      cycleIntervalId = setInterval(() => {
+        if (isRunning && mediaRecorder && mediaRecorder.state === 'recording') {
+          try {
+            mediaRecorder.stop(); // onstop sẽ tự gọi lại startSingleCycle()
+          } catch (e) {}
+        }
+      }, RECORDER_CYCLE_MS);
+    }
+
+    /**
+     * Dừng vòng lặp MediaRecorder
+     */
+    function stopRollingRecorder() {
+      if (cycleIntervalId) {
+        clearInterval(cycleIntervalId);
+        cycleIntervalId = null;
+      }
+
+      if (mediaRecorder) {
+        try {
+          mediaRecorder.onstop = null; // Ngăn tự khởi động lại khi người dùng bấm Tắt
+          if (mediaRecorder.state !== 'inactive') {
+            mediaRecorder.stop();
+          }
+        } catch (e) {}
+        mediaRecorder = null;
+      }
+      cycleCount = 0;
+    }
+
+    /**
+     * Yêu cầu Screen Wake Lock để ngăn hệ thống ngủ khi đang giữ mic
+     */
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          wakeLockText.textContent = 'Giữ thức màn hình: Đang bật';
+          wakeLockText.className = 'text-[11px] text-emerald-400/80';
+
+          wakeLockSentinel.addEventListener('release', () => {
+            if (!isRunning) {
+              wakeLockText.textContent = 'Giữ thức màn hình: Đã tắt';
+              wakeLockText.className = 'text-[11px] text-slate-500';
+            }
+          });
+        } catch (err) {
+          wakeLockText.textContent = 'Giữ thức màn hình: Không khả dụng khi ẩn tab';
+          wakeLockText.className = 'text-[11px] text-slate-500';
+        }
+      } else {
+        wakeLockText.textContent = 'Trình duyệt không hỗ trợ Wake Lock';
+      }
+    }
+
+    /**
+     * Giải phóng Screen Wake Lock
+     */
+    async function releaseWakeLock() {
+      if (wakeLockSentinel) {
+        try {
+          await wakeLockSentinel.release();
+        } catch (e) {}
+        wakeLockSentinel = null;
+      }
+      wakeLockText.textContent = 'Giữ thức màn hình: Chưa bật';
+      wakeLockText.className = 'text-[11px] text-slate-500';
+    }
+
+    /**
+     * Bộ đếm thời gian hoạt động
+     */
+    function startTimer() {
+      startTime = Date.now();
+      timerDisplay.textContent = '00:00:00';
+      timerDisplay.className = 'font-mono text-base font-semibold text-emerald-300';
+
+      timerIntervalId = setInterval(() => {
+        const elapsedSeconds = Math.floor((Date.now() - startTime) / 1000);
+        const hrs = String(Math.floor(elapsedSeconds / 3600)).padStart(2, '0');
+        const mins = String(Math.floor((elapsedSeconds % 3600) / 60)).padStart(2, '0');
+        const secs = String(elapsedSeconds % 60).padStart(2, '0');
+        timerDisplay.textContent = `${hrs}:${mins}:${secs}`;
+      }, 1000);
+    }
+
+    function stopTimer() {
+      if (timerIntervalId) {
+        clearInterval(timerIntervalId);
+        timerIntervalId = null;
+      }
+      timerDisplay.textContent = '00:00:00';
+      timerDisplay.className = 'font-mono text-base font-semibold text-slate-300';
+    }
+
+    /**
+     * Đồng hồ VU Meter đo mức tín hiệu âm thanh theo thời gian thực
+     */
+    function startVisualizer() {
+      if (!analyser) return;
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+
+      function renderFrame() {
+        if (!isRunning || !analyser) return;
+
+        if (audioContext && audioContext.state === 'suspended') {
+          audioContext.resume().catch(() => {});
+        }
+
+        analyser.getByteTimeDomainData(dataArray);
+
+        let sumSquares = 0;
+        for (let i = 0; i < bufferLength; i++) {
+          const normalized = (dataArray[i] - 128) / 128;
+          sumSquares += normalized * normalized;
+        }
+        const rms = Math.sqrt(sumSquares / bufferLength);
+        const percent = Math.min(100, Math.round(rms * 340));
+
+        visualizerBar.style.width = `${percent}%`;
+        levelPercent.textContent = `${percent}%`;
+
+        animationFrameId = requestAnimationFrame(renderFrame);
+      }
+
+      renderFrame();
+    }
+
+    /**
+     * Bắt đầu giữ luồng ghi âm chủ động
+     */
+    async function startKeepAlive() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setUIState('error', 'Trình duyệt của bạn không hỗ trợ truy cập micro hoặc trang chưa chạy qua HTTPS/localhost.');
+        return;
+      }
+
+      try {
+        const selectedDeviceId = micSelect.value;
+
+        // Cấu hình ràng buộc âm thanh theo lựa chọn của người dùng
+        const audioConstraints = {
+          autoGainControl: optAGC.checked,
+          echoCancellation: optEcho.checked,
+          noiseSuppression: optNoise.checked,
+        };
+
+        if (selectedDeviceId) {
+          audioConstraints.deviceId = { exact: selectedDeviceId };
+        }
+
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: audioConstraints,
+          video: false,
+        });
+
+        await loadAudioInputDevices();
+
+        // Khởi tạo AudioContext để đo mức tín hiệu VU Meter (không phát ngược ra loa)
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        audioContext = new AudioCtx();
+        if (audioContext.state === 'suspended') {
+          await audioContext.resume();
+        }
+
+        sourceNode = audioContext.createMediaStreamSource(mediaStream);
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 512;
+        analyser.smoothingTimeConstant = 0.75;
+        sourceNode.connect(analyser);
+
+        // Xử lý nếu thiết bị mic bị ngắt đột ngột
+        mediaStream.getAudioTracks().forEach((track) => {
+          track.onended = () => {
+            stopKeepAlive(false);
+            setUIState('error', 'Thiết bị micro vừa bị ngắt kết nối hoặc bị ứng dụng khác chiếm quyền độc quyền.');
+          };
+        });
+
+        isRunning = true;
+        setUIState('active');
+        startRollingRecorder();
+        startTimer();
+        startVisualizer();
+        await requestWakeLock();
+      } catch (err) {
+        await stopKeepAlive(false);
+        let msg = 'Không thể truy cập micro. Vui lòng kiểm tra quyền trên thanh địa chỉ trình duyệt.';
+        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+          msg = 'Bạn đã chặn quyền truy cập micro. Hãy bấm vào biểu tượng ổ khóa bên trái thanh địa chỉ để cho phép.';
+        } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+          msg = 'Không tìm thấy thiết bị micro nào trên máy tính của bạn.';
+        } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+          msg = 'Micro đang bị khóa độc quyền bởi một ứng dụng khác hoặc gặp lỗi driver.';
+        }
+        setUIState('error', msg);
+      }
+    }
+
+    /**
+     * Dừng giữ luồng ghi âm và giải phóng tài nguyên
+     */
+    async function stopKeepAlive(updateUI = true) {
+      isRunning = false;
+      stopRollingRecorder();
+
+      if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+      }
+
+      if (sourceNode) {
+        try {
+          sourceNode.disconnect();
+        } catch (e) {}
+        sourceNode = null;
+      }
+
+      analyser = null;
+
+      if (audioContext) {
+        try {
+          await audioContext.close();
+        } catch (e) {}
+        audioContext = null;
+      }
+
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((track) => track.stop());
+        mediaStream = null;
+      }
+
+      stopTimer();
+      await releaseWakeLock();
+
+      visualizerBar.style.width = '0%';
+      levelPercent.textContent = '0%';
+
+      if (updateUI) {
+        setUIState('idle');
+      }
+    }
+
+    /**
+     * Khởi động lại luồng ngay lập tức khi người dùng đổi thiết bị hoặc bật/tắt AGC, Echo, Noise
+     */
+    async function restartIfRunning() {
+      if (isRunning) {
+        await stopKeepAlive(false);
+        await startKeepAlive();
+      }
+    }
+
+    // Sự kiện nút Bật / Tắt
+    toggleBtn.addEventListener('click', () => {
+      if (isRunning) {
+        stopKeepAlive(true);
+      } else {
+        startKeepAlive();
+      }
+    });
+
+    // Áp dụng ngay khi thay đổi thiết bị hoặc các tùy chọn xử lý âm thanh
+    micSelect.addEventListener('change', restartIfRunning);
+    optAGC.addEventListener('change', restartIfRunning);
+    optEcho.addEventListener('change', restartIfRunning);
+    optNoise.addEventListener('change', restartIfRunning);
+
+    // Nút làm mới danh sách thiết bị
+    refreshDevicesBtn.addEventListener('click', loadAudioInputDevices);
+
+    // Tự động cập nhật danh sách khi cắm thêm hoặc rút mic
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', loadAudioInputDevices);
+    }
+
+    // Yêu cầu lại Wake Lock khi quay lại tab nếu đang chạy
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && isRunning && !wakeLockSentinel) {
+        requestWakeLock();
+      }
+    });
+
+    // Khởi tạo danh sách thiết bị khi tải trang
+    window.addEventListener('DOMContentLoaded', loadAudioInputDevices);
+  </script>
+</body>
+</html>
